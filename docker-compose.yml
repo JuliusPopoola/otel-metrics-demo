@@ -1,0 +1,52 @@
+services:
+  python-app:
+    build: ./app
+    environment:
+      # gRPC endpoint exposed by the collector
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      # keep it insecure for local dev against the collector
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+      SERVICE_NAME: py-metrics-demo
+    depends_on:
+      - otel-collector
+    networks: [otelnet]
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    command: ["--config=/etc/otelcol/otel-collector.yaml"]
+    volumes:
+      - ./otel-collector.yaml:/etc/otelcol/otel-collector.yaml:ro
+    ports:
+      - "4317:4317"   # OTLP gRPC (optional host exposure)
+      - "4318:4318"   # OTLP HTTP (optional host exposure)
+      - "8889:8889"   # Prometheus scrape endpoint exposed by the Collector exporter
+    networks: [otelnet]
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+    ports:
+      - "9090:9090"
+    depends_on:
+      - otel-collector
+    networks: [otelnet]
+
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    networks: [otelnet]
+
+networks:
+  otelnet:
+    driver: bridge
